@@ -8,11 +8,10 @@ const autenticar = require('../middleware/autenticar');
 
 const router = express.Router();
 
-// Recebe o arquivo Excel em memória
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 5 * 1024 * 1024 // máximo de 5 MB
+    fileSize: 5 * 1024 * 1024
   },
   fileFilter: (req, file, callback) => {
     const nome = file.originalname.toLowerCase();
@@ -25,7 +24,7 @@ const upload = multer({
   }
 });
 
-// Converte valores das células para texto
+// Converte valores das células para texto.
 function lerCelula(valor) {
   if (valor === null || valor === undefined) {
     return '';
@@ -51,6 +50,53 @@ function lerCelula(valor) {
   return String(valor).trim();
 }
 
+// Padroniza cabeçalhos, retirando acentos, espaços e símbolos.
+function normalizarTexto(texto) {
+  return String(texto)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+// Identifica o curso pelo nome completo recebido no Excel.
+function identificarCurso(nomeCurso) {
+  const texto = normalizarTexto(nomeCurso);
+
+  if (texto.includes('informatica')) {
+    return 'Informática';
+  }
+
+  if (texto.includes('administracao')) {
+    return 'Administração';
+  }
+
+  if (texto.includes('agropecuaria')) {
+    return 'Agropecuária';
+  }
+
+  if (texto.includes('mineracao')) {
+    return 'Mineração';
+  }
+
+  return null;
+}
+
+// Interpreta o período no formato 2025.1 ou 2025.2.
+function interpretarPeriodo(valor) {
+  const texto = String(valor).trim().replace(',', '.');
+  const correspondencia = texto.match(/^(\d{4})\.[12]$/);
+
+  if (!correspondencia) {
+    return null;
+  }
+
+  return {
+    periodo: texto,
+    ano: Number(correspondencia[1])
+  };
+}
+
 // POST /importacao/alunos
 router.post(
   '/alunos',
@@ -71,25 +117,26 @@ router.post(
 
       await workbook.xlsx.load(req.file.buffer);
 
-      const planilha = workbook.getWorksheet('Alunos');
+      const planilha =
+        workbook.getWorksheet('Planilha1') ||
+        workbook.getWorksheet('Alunos');
 
       if (!planilha) {
         return res.status(400).json({
-          mensagem: 'A planilha precisa ter uma aba chamada Alunos.'
+          mensagem: 'A planilha precisa ter uma aba chamada Planilha1 ou Alunos.'
         });
       }
 
-      // Lê os nomes das colunas
+      // Lê e normaliza os cabeçalhos.
       const cabecalho = planilha.getRow(1).values
         .slice(1)
-        .map(valor => lerCelula(valor).toLowerCase());
+        .map(valor => normalizarTexto(lerCelula(valor)));
 
       const colunasObrigatorias = [
-        'matricula',
         'nome',
+        'matricula',
         'curso',
-        'turma',
-        'anoletivo'
+        'anoperiodoletivo'
       ];
 
       const colunasValidas = colunasObrigatorias.every(
@@ -98,8 +145,14 @@ router.post(
 
       if (!colunasValidas) {
         return res.status(400).json({
-          mensagem: 'As colunas da planilha não correspondem ao modelo do Adver.',
-          colunasEsperadas: colunasObrigatorias
+          mensagem: 'As colunas da planilha não correspondem ao modelo esperado.',
+          colunasEsperadas: [
+            'Nome',
+            'Matrícula',
+            'Curso',
+            'Ano/Periodo Letivo'
+          ],
+          colunasEncontradas: cabecalho
         });
       }
 
@@ -109,64 +162,56 @@ router.post(
         indice[coluna] = posicao + 1;
       });
 
-      const cursosPermitidos = [
-        'Administração',
-        'Agropecuária',
-        'Informática',
-        'Mineração'
-      ];
-
       const alunos = [];
       const matriculas = new Set();
       const erros = [];
 
-      // Lê os alunos da planilha
+      // Lê os alunos da planilha.
       for (let numero = 2; numero <= planilha.rowCount; numero++) {
         const linha = planilha.getRow(numero);
-
-        const matricula = lerCelula(
-          linha.getCell(indice.matricula).value
-        );
 
         const nome = lerCelula(
           linha.getCell(indice.nome).value
         );
 
-        const curso = lerCelula(
+        const matricula = lerCelula(
+          linha.getCell(indice.matricula).value
+        );
+
+        const cursoOriginal = lerCelula(
           linha.getCell(indice.curso).value
         );
 
-        const turma = lerCelula(
-          linha.getCell(indice.turma).value
+        const periodoOriginal = lerCelula(
+          linha.getCell(indice.anoperiodoletivo).value
         );
 
-        const anoLetivo = Number(
-          lerCelula(linha.getCell(indice.anoletivo).value)
-        );
-
-        // Ignora linhas completamente vazias
-        if (!matricula && !nome && !curso && !turma) {
+        // Ignora linhas completamente vazias.
+        if (!nome && !matricula && !cursoOriginal && !periodoOriginal) {
           continue;
         }
 
-        if (
-          !matricula ||
-          !nome ||
-          !curso ||
-          !turma ||
-          !Number.isInteger(anoLetivo) ||
-          anoLetivo < 2000 ||
-          anoLetivo > 2100
-        ) {
+        if (!nome || !matricula || !cursoOriginal || !periodoOriginal) {
           erros.push(
-            `Linha ${numero}: existem dados obrigatórios ausentes ou inválidos.`
+            `Linha ${numero}: existem dados obrigatórios ausentes.`
           );
           continue;
         }
 
-        if (!cursosPermitidos.includes(curso)) {
+        const curso = identificarCurso(cursoOriginal);
+
+        if (!curso) {
           erros.push(
-            `Linha ${numero}: curso "${curso}" não é válido.`
+            `Linha ${numero}: não foi possível identificar o curso "${cursoOriginal}".`
+          );
+          continue;
+        }
+
+        const periodo = interpretarPeriodo(periodoOriginal);
+
+        if (!periodo) {
+          erros.push(
+            `Linha ${numero}: período letivo "${periodoOriginal}" inválido. Use o formato 2025.1 ou 2025.2.`
           );
           continue;
         }
@@ -181,15 +226,14 @@ router.post(
         matriculas.add(matricula);
 
         alunos.push({
-          matricula,
           nome,
+          matricula,
           curso,
-          turma,
-          anoLetivo
+          periodo: periodo.periodo,
+          anoLetivo: periodo.ano
         });
       }
 
-      // Não importa parcialmente uma planilha com erros
       if (erros.length > 0) {
         return res.status(400).json({
           mensagem: 'A planilha contém erros. Corrija-os antes de importar.',
@@ -212,7 +256,7 @@ router.post(
       let atualizados = 0;
 
       for (const aluno of alunos) {
-        // Localiza o curso
+        // Localiza o curso.
         const [cursos] = await conexao.execute(
           'SELECT idCurso FROM curso WHERE nome = ?',
           [aluno.curso]
@@ -231,35 +275,37 @@ router.post(
           idCurso = resultadoCurso.insertId;
         }
 
-        // Localiza ou cria a turma
-        const [turmas] = await conexao.execute(
+        // Localiza ou cria o período letivo na tabela turma.
+        // nome = período (ex.: 2025.1)
+        // anoLetivo = ano (ex.: 2025)
+        const [periodos] = await conexao.execute(
           `SELECT idTurma FROM turma
            WHERE nome = ? AND anoLetivo = ? AND idCurso = ?`,
-          [aluno.turma, aluno.anoLetivo, idCurso]
+          [aluno.periodo, aluno.anoLetivo, idCurso]
         );
 
         let idTurma;
 
-        if (turmas.length > 0) {
-          idTurma = turmas[0].idTurma;
+        if (periodos.length > 0) {
+          idTurma = periodos[0].idTurma;
         } else {
-          const [resultadoTurma] = await conexao.execute(
+          const [resultadoPeriodo] = await conexao.execute(
             `INSERT INTO turma (nome, anoLetivo, idCurso)
              VALUES (?, ?, ?)`,
-            [aluno.turma, aluno.anoLetivo, idCurso]
+            [aluno.periodo, aluno.anoLetivo, idCurso]
           );
 
-          idTurma = resultadoTurma.insertId;
+          idTurma = resultadoPeriodo.insertId;
         }
 
-        // Verifica se o aluno já existe
+        // Verifica se o aluno já existe.
         const [existentes] = await conexao.execute(
           'SELECT matricula FROM aluno WHERE matricula = ?',
           [aluno.matricula]
         );
 
         if (existentes.length > 0) {
-          // Atualiza os dados sem alterar o status ativo/inativo
+          // Atualiza sem alterar o status ativo/inativo.
           await conexao.execute(
             `UPDATE aluno
              SET nome = ?, idTUrma = ?
@@ -269,7 +315,7 @@ router.post(
 
           atualizados++;
         } else {
-          // Novos alunos começam ativos
+          // Novos alunos começam ativos.
           await conexao.execute(
             `INSERT INTO aluno (matricula, nome, idTUrma, ativo)
              VALUES (?, ?, ?, 1)`,

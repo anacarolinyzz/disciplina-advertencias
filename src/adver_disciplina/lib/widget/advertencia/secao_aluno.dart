@@ -25,6 +25,22 @@ class SecaoAluno extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark =
         Theme.of(context).brightness == Brightness.dark;
+        String _normalizarTexto(String texto) {
+  const comAcentos =
+      'áàãâäéèêëíìîïóòõôöúùûüçÁÀÃÂÄÉÈÊËÍÌÎÏÓÒÕÔÖÚÙÛÜÇ';
+
+  const semAcentos =
+      'aaaaaeeeeiiiiooooouuuucAAAAAEEEEIIIIOOOOOUUUUC';
+
+  for (int i = 0; i < comAcentos.length; i++) {
+    texto = texto.replaceAll(
+      comAcentos[i],
+      semAcentos[i],
+    );
+  }
+
+  return texto.toLowerCase().trim();
+}
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -50,21 +66,23 @@ class SecaoAluno extends StatelessWidget {
           option['nome'] ?? '',
 
       optionsBuilder: (TextEditingValue value) {
-        final pesquisa = value.text.trim().toLowerCase();
+  final pesquisa = _normalizarTexto(value.text);
 
-        if (pesquisa.isEmpty) {
-          return const Iterable<AlunoMap>.empty();
-        }
+  if (pesquisa.isEmpty) {
+    return const Iterable<AlunoMap>.empty();
+  }
 
-        return listaAlunosCadastrados.where((aluno) {
-          final nome = (aluno['nome'] ?? '').toLowerCase();
-          final matricula =
-              (aluno['matricula'] ?? '').toLowerCase();
+  return listaAlunosCadastrados.where((aluno) {
+    final nome = _normalizarTexto(aluno['nome'] ?? '');
 
-          return nome.contains(pesquisa) ||
-              matricula.contains(pesquisa);
-        });
-      },
+    final matricula = _normalizarTexto(
+      aluno['matricula'] ?? '',
+    );
+
+    return nome.contains(pesquisa) ||
+        matricula.contains(pesquisa);
+  });
+},
 
       onSelected: (AlunoMap selecao) {
         onAlunoSelecionado(selecao);

@@ -51,7 +51,7 @@ class SecaoDadosAdvertencia extends StatelessWidget {
       final mes = dataEscolhida.month.toString().padLeft(2, '0');
       final ano = dataEscolhida.year;
 
-      dataController.text = "$dia/$mes/$ano";
+      dataController.text = '$dia/$mes/$ano';
     }
   }
 
@@ -75,7 +75,6 @@ class SecaoDadosAdvertencia extends StatelessWidget {
 
             const SizedBox(height: 16),
 
-            // Modalidade
             const Text(
               'Tipo de medida disciplinar',
               style: TextStyle(fontWeight: FontWeight.bold),
@@ -99,17 +98,21 @@ class SecaoDadosAdvertencia extends StatelessWidget {
 
             const SizedBox(height: 20),
 
-            // Data e justificativa
             if (isMobile) ...[
               _buildCampoData(context),
               const SizedBox(height: 16),
               _buildCampoJustificativa(),
             ] else ...[
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(child: _buildCampoData(context)),
+                  Expanded(
+                    child: _buildCampoData(context),
+                  ),
                   const SizedBox(width: 16),
-                  Expanded(child: _buildCampoJustificativa()),
+                  Expanded(
+                    child: _buildCampoJustificativa(),
+                  ),
                 ],
               ),
             ],
@@ -136,7 +139,6 @@ class SecaoDadosAdvertencia extends StatelessWidget {
 
             const SizedBox(height: 20),
 
-            // Informações do aluno
             if (isMobile) ...[
               _buildInfoBox(
                 context,
@@ -146,8 +148,8 @@ class SecaoDadosAdvertencia extends StatelessWidget {
               const SizedBox(height: 8),
               _buildInfoBox(
                 context,
-                'Turma',
-                emLote ? 'Múltiplas' : turma,
+                'Ano/Período Letivo',
+                emLote ? 'Múltiplos' : turma,
               ),
               const SizedBox(height: 8),
               _buildInfoBox(
@@ -157,6 +159,7 @@ class SecaoDadosAdvertencia extends StatelessWidget {
               ),
             ] else ...[
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
                     child: _buildInfoBox(
@@ -169,8 +172,8 @@ class SecaoDadosAdvertencia extends StatelessWidget {
                   Expanded(
                     child: _buildInfoBox(
                       context,
-                      'Turma',
-                      emLote ? 'Múltiplas' : turma,
+                      'Ano/Período Letivo',
+                      emLote ? 'Múltiplos' : turma,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -217,37 +220,13 @@ class SecaoDadosAdvertencia extends StatelessWidget {
     );
   }
 
-  Widget _buildCampoJustificativa() {
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      const Text(
-        'Justificativa Legal',
-        style: TextStyle(fontWeight: FontWeight.bold),
-      ),
-      const SizedBox(height: 8),
-      DropdownButtonFormField<String>(
-        initialValue: justificativaSelecionada,
-        hint: const Text('Selecione a alínea...'),
-        isExpanded: true,
-        items: justificativas.map((j) {
-          return DropdownMenuItem<String>(
-            value: j,
-            child: Text(
-              _textoParaExibicao(j),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          );
-        }).toList(),
-        onChanged: onJustificativaChanged,
-        decoration: InputDecoration(
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-          ),
-        ),
-      ),
-    ],
+ Widget _buildCampoJustificativa() {
+  return _CampoJustificativa(
+    tipoSelecionado: tipoSelecionado,
+    justificativas: justificativas,
+    justificativaSelecionada: justificativaSelecionada,
+    onJustificativaChanged: onJustificativaChanged,
+    textoParaExibicao: _textoParaExibicao,
   );
 }
 
@@ -287,12 +266,274 @@ class SecaoDadosAdvertencia extends StatelessWidget {
       ],
     );
   }
+
   String _textoParaExibicao(String justificativa) {
-  return justificativa.replaceFirst(
-    RegExp(
-      r'^Organização Didática do IFPI, Art\. 160, inciso [IV]+, alínea ',
-    ),
-    '',
-  );
+    return justificativa.replaceFirst(
+      RegExp(
+        r'^Organização Didática do IFPI, Art\. 160, inciso [IV]+, alínea ',
+      ),
+      '',
+    );
+  }
 }
+
+class _CampoJustificativa extends StatefulWidget {
+  final List<String> justificativas;
+  final String? justificativaSelecionada;
+  final ValueChanged<String?> onJustificativaChanged;
+  final String Function(String) textoParaExibicao;
+  final String? tipoSelecionado;
+
+  const _CampoJustificativa({
+    required this.justificativas,
+    required this.justificativaSelecionada,
+    required this.onJustificativaChanged,
+    required this.textoParaExibicao,
+    required this.tipoSelecionado,
+  });
+
+  @override
+  State<_CampoJustificativa> createState() =>
+      _CampoJustificativaState();
+}
+
+class _CampoJustificativaState extends State<_CampoJustificativa> {
+  bool _modoPesquisa = false;
+
+  String _normalizarTexto(String texto) {
+    const acentuados = 'áàãâäéèêëíìîïóòõôöúùûüç';
+    const semAcentos = 'aaaaaeeeeiiiiooooouuuuc';
+
+    texto = texto.toLowerCase();
+
+    for (int i = 0; i < acentuados.length; i++) {
+      texto = texto.replaceAll(
+        acentuados[i],
+        semAcentos[i],
+      );
+    }
+
+    return texto.trim();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool tipoFoiSelecionado =
+    widget.tipoSelecionado != null &&
+    widget.tipoSelecionado!.isNotEmpty;
+    final tema = Theme.of(context);
+    final isDark = tema.brightness == Brightness.dark;
+
+    return Column(
+  crossAxisAlignment: CrossAxisAlignment.start,
+  children: [
+    const Text(
+      'Justificativa Legal',
+      style: TextStyle(fontWeight: FontWeight.bold),
+    ),
+
+    const SizedBox(height: 8),
+
+    if (!tipoFoiSelecionado)
+      Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: const Row(
+          children: [
+            Icon(Icons.info_outline, size: 18),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Selecione primeiro o tipo de medida disciplinar.',
+              ),
+            ),
+          ],
+        ),
+      )
+    else ...[
+      Wrap(
+        spacing: 8,
+        children: [
+          ChoiceChip(
+            label: const Text('Selecionar'),
+            avatar: const Icon(Icons.arrow_drop_down, size: 18),
+            selected: !_modoPesquisa,
+            onSelected: (_) {
+              setState(() => _modoPesquisa = false);
+            },
+          ),
+          ChoiceChip(
+            label: const Text('Pesquisar'),
+            avatar: const Icon(Icons.search, size: 18),
+            selected: _modoPesquisa,
+            onSelected: (_) {
+              setState(() => _modoPesquisa = true);
+            },
+          ),
+        ],
+      ),
+
+      const SizedBox(height: 8),
+
+      if (!_modoPesquisa)
+        DropdownButtonFormField<String>(
+          initialValue: widget.justificativas.contains(
+            widget.justificativaSelecionada,
+          )
+              ? widget.justificativaSelecionada
+              : null,
+          hint: const Text('Selecione a alínea...'),
+          isExpanded: true,
+          items: widget.justificativas.asMap().entries.map((entry) {
+            final index = entry.key;
+            final justificativa = entry.value;
+
+            return DropdownMenuItem<String>(
+              value: justificativa,
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 12,
+                ),
+                color: index.isEven
+                    ? (isDark ? Colors.grey.shade800 : Colors.white)
+                    : (isDark
+                        ? Colors.grey.shade900
+                        : Colors.grey.shade200),
+                child: Text(
+                  widget.textoParaExibicao(justificativa),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: tema.colorScheme.onSurface,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            );
+          }).toList(),
+          selectedItemBuilder: (context) {
+            return widget.justificativas.map((justificativa) {
+              return Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  widget.textoParaExibicao(justificativa),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: tema.colorScheme.onSurface,
+                    fontSize: 13,
+                  ),
+                ),
+              );
+            }).toList();
+          },
+          onChanged: widget.onJustificativaChanged,
+          decoration: InputDecoration(
+            hintText: 'Selecione a alínea...',
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+        )
+      else
+        Autocomplete<String>(
+          key: ValueKey(widget.justificativaSelecionada),
+          displayStringForOption: (option) =>
+              widget.textoParaExibicao(option),
+          optionsBuilder: (TextEditingValue value) {
+            final pesquisa = _normalizarTexto(value.text);
+
+            if (pesquisa.isEmpty) {
+              return const Iterable<String>.empty();
+            }
+
+            return widget.justificativas.where((justificativa) {
+              return _normalizarTexto(justificativa)
+                  .contains(pesquisa);
+            });
+          },
+          onSelected: widget.onJustificativaChanged,
+          fieldViewBuilder: (
+            context,
+            controller,
+            focusNode,
+            onEditingComplete,
+          ) {
+            return TextField(
+              controller: controller,
+              focusNode: focusNode,
+              onEditingComplete: onEditingComplete,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                hintText: 'Digite uma palavra, como celular...',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: controller.text.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () {
+                          controller.clear();
+                          focusNode.requestFocus();
+                          setState(() {});
+                        },
+                      )
+                    : null,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+            );
+          },
+          optionsViewBuilder: (
+            context,
+            onSelected,
+            options,
+          ) {
+            return Align(
+              alignment: Alignment.topLeft,
+              child: Material(
+                elevation: 8,
+                color: tema.cardColor,
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  constraints: const BoxConstraints(maxHeight: 280),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: tema.dividerColor),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: ListView.builder(
+                    padding: EdgeInsets.zero,
+                    shrinkWrap: true,
+                    itemCount: options.length,
+                    itemBuilder: (context, index) {
+                      final justificativa = options.elementAt(index);
+
+                      return ListTile(
+                        title: Text(
+                          widget.textoParaExibicao(justificativa),
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        onTap: () => onSelected(justificativa),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+    ],
+  ],
+);
+  }
 }

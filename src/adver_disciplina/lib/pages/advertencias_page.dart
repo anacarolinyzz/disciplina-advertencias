@@ -185,7 +185,7 @@ Future<void> _carregarAlunosDoJson() async {
                 ElevatedButton.icon(
                   onPressed: _salvando ? null : _salvarEGerarPDF,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFD32F2F),
+                    backgroundColor: const Color.fromARGB(255, 66, 211, 47),
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
                   ),

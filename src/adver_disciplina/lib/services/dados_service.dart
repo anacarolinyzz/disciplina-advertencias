@@ -22,7 +22,7 @@ class DadosService {
   Future<void>? _inicializacao;
 
 
-  // INICIALIZAÇÃO DOS DADOS LOCAIS
+  // Inicialização dos dados locais
 
 
 
