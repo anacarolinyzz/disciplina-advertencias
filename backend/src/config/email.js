@@ -1,22 +1,16 @@
 
-const nodemailer = require('nodemailer');
+const { Resend } = require('resend');
 
-const transporter = nodemailer.createTransport({
-  host: process.env.EMAIL_HOST,
-  port: Number(process.env.EMAIL_PORT),
-  secure: Number(process.env.EMAIL_PORT) === 465,
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASS,
-  },
-});
+const resend = new Resend(process.env.RESEND_API_KEY);
 
 async function enviarCodigoRecuperacao(destinatario, codigo) {
-  return await transporter.sendMail({
-    from: `"Adver - Sistema de Disciplina" <${process.env.EMAIL_USER}>`,
+  const { data, error } = await resend.emails.send({
+    from: 'Adver - Sistema de Disciplina <onboarding@resend.dev>',
     to: destinatario,
     subject: 'Código de recuperação de senha - Adver',
+
     text: `Seu código de recuperação é: ${codigo}. Ele é válido por 10 minutos.`,
+
     html: `
       <div style="font-family: Arial, sans-serif;">
         <h2>Adver - Recuperação de senha</h2>
@@ -28,10 +22,21 @@ async function enviarCodigoRecuperacao(destinatario, codigo) {
       </div>
     `,
   });
+
+  if (error) {
+    console.error('Erro ao enviar e-mail:', error);
+    throw new Error('Não foi possível enviar o e-mail de recuperação.');
+  }
+
+  return data;
 }
 
 async function verificarConexaoEmail() {
-  return await transporter.verify();
+  if (!process.env.RESEND_API_KEY) {
+    throw new Error('A chave da API do Resend não foi configurada.');
+  }
+
+  return true;
 }
 
 module.exports = {
