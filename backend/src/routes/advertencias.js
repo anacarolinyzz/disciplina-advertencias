@@ -17,7 +17,8 @@ router.post('/lote', autenticar, async (req, res) => {
       matriculas,
       data,
       justificativaLegal,
-      descricao
+      descricao,
+      tipoMedida
     } = req.body;
 
     // Validação dos dados
@@ -38,6 +39,17 @@ router.post('/lote', autenticar, async (req, res) => {
         erro: 'A data deve estar no formato AAAA-MM-DD.'
       });
     }
+    const tiposPermitidos = [
+  'Advertência oral',
+  'Advertência por escrito',
+  'Suspensão'
+];
+
+if (!tiposPermitidos.includes(tipoMedida)) {
+  return res.status(400).json({
+    erro: 'Tipo de medida inválido.'
+  });
+}
 
     // Impede matrículas duplicadas
     const matriculasUnicas = [...new Set(matriculas)];
@@ -84,14 +96,15 @@ router.post('/lote', autenticar, async (req, res) => {
     for (const matriculaAluno of matriculas) {
       const [resultado] = await conexao.execute(
         `INSERT INTO advertencia
-         (data_advertencia, justificativaLegal, descricao, matriculaAluno, idUsuario)
-         VALUES (?, ?, ?, ?, ?)`,
+         (data_advertencia, justificativaLegal, descricao, matriculaAluno, idUsuario, tipoMedida)
+         VALUES (?, ?, ?, ?, ?, ?)`,
         [
           data,
           justificativaLegal,
           descricao,
           matriculaAluno,
-          idUsuario
+          idUsuario,
+          tipoMedida
         ]
       );
 
@@ -135,7 +148,8 @@ router.post('/', autenticar, async (req, res) => {
       matriculaAluno,
       data,
       justificativaLegal,
-      descricao
+      descricao,
+      tipoMedida
     } = req.body;
 
     // Validação dos campos
@@ -144,6 +158,17 @@ router.post('/', autenticar, async (req, res) => {
         erro: 'Preencha todos os campos da advertência.'
       });
     }
+    const tiposPermitidos = [
+  'Advertência oral',
+  'Advertência por escrito',
+  'Suspensão'
+];
+
+if (!tiposPermitidos.includes(tipoMedida)) {
+  return res.status(400).json({
+    erro: 'Tipo de medida inválido.'
+  });
+}
 
     // Valida o formato da data
     if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) {
@@ -170,18 +195,20 @@ router.post('/', autenticar, async (req, res) => {
     const idUsuario = req.usuario.idUsuario;
 
     // Registra a advertência
-    const [resultado] = await pool.execute(
-      `INSERT INTO advertencia
-       (data_advertencia, justificativaLegal, descricao, matriculaAluno, idUsuario)
-       VALUES (?, ?, ?, ?, ?)`,
-      [
-        data,
-        justificativaLegal,
-        descricao,
-        matriculaAluno,
-        idUsuario
-      ]
-    );
+    const [resultado] = await pool.query(
+  `INSERT INTO advertencia
+(data_advertencia, justificativaLegal, descricao, matriculaAluno, idUsuario, tipoMedida)
+VALUES (?, ?, ?, ?, ?, ?)`,
+  [
+    data,
+    justificativaLegal,
+    descricao,
+    matriculaAluno,
+    req.usuario.idUsuario,
+    tipoMedida,
+    
+  ]
+);
 
     return res.status(201).json({
       mensagem: 'Advertência registrada com sucesso!',
@@ -204,6 +231,43 @@ router.post('/', autenticar, async (req, res) => {
   }
 });
 
+
+// GET /advertencias/aluno/:matricula
+// Retorna o histórico de advertências de um aluno
+router.get('/aluno/:matricula', autenticar, async (req, res) => {
+  try {
+    const { matricula } = req.params;
+
+    const [advertencias] = await pool.query(
+      `SELECT
+        a.idAdvertencia,
+        a.data_advertencia,
+        a.justificativaLegal,
+        a.descricao,
+        a.matriculaAluno,
+        a.idUsuario,
+        a.tipoMedida,
+        u.nome AS funcionarioNome
+      FROM advertencia a
+      LEFT JOIN usuario u
+        ON a.idUsuario = u.idUsuario
+      WHERE a.matriculaAluno = ?
+      ORDER BY a.data_advertencia DESC, a.idAdvertencia DESC`,
+      [matricula]
+    );
+
+    return res.status(200).json(advertencias);
+
+  } catch (erro) {
+    console.error('Erro ao listar advertências do aluno:', erro);
+
+    return res.status(500).json({
+      erro: 'Erro ao buscar advertências do aluno.'
+    });
+  }
+});
+
+
 // Listar advertências registradas
 router.get('/', autenticar, async (req, res) => {
   try {
@@ -214,7 +278,8 @@ router.get('/', autenticar, async (req, res) => {
         justificativaLegal,
         descricao,
         matriculaAluno,
-        idUsuario
+        idUsuario,
+        tipoMedida
       FROM advertencia
       ORDER BY data_advertencia DESC, idAdvertencia DESC
     `);

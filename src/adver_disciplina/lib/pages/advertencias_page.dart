@@ -298,6 +298,7 @@ Future<void> _salvarAdvertenciasEmLote() async {
       data: data,
       justificativa: justificativa,
       descricao: descricao,
+      tipoMedida: _tipoSelecionado!
     );
 
     // 2. Gerar os PDFs e baixar um único arquivo ZIP.
@@ -354,7 +355,7 @@ Future<void> _salvarAdvertenciasEmLote() async {
               Navigator.pop(dialogContext);
               _limparFormulario();
             },
-            child: const Text('Fechar'),
+            child: const Text('Fechar', style: TextStyle(color: Colors.red)),
           ),
         ],
       ),
@@ -461,7 +462,10 @@ Future<void> _salvarEGerarPDF() async {
     );
 
     // 1. Salvar no banco de dados
-    await DadosService.instancia.salvarAdvertencia(advertencia);
+    await DadosService.instancia.salvarAdvertencia(
+  advertencia,
+  tipoMedida: _tipoSelecionado!,
+);
 
     // 2. Recuperar funcionário conectado
     final usuario =

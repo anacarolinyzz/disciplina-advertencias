@@ -297,6 +297,32 @@ class DadosService {
       'Erro ao buscar advertências: ${resposta.statusCode}',
     );
   }
+  Future<List<Map<String, dynamic>>> listarAdvertenciasPorAluno(
+  String matricula,
+) async {
+  final resposta = await http.get(
+    Uri.parse('$_urlApi/advertencias/aluno/$matricula'),
+    headers: await _cabecalhoAutenticado(),
+  );
+
+  if (resposta.statusCode == 200) {
+    final List<dynamic> lista = jsonDecode(resposta.body);
+
+    return lista
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
+  }
+
+  if (resposta.statusCode == 401) {
+    throw Exception('Sua sessão expirou. Faça login novamente.');
+  }
+
+  final dados = jsonDecode(resposta.body);
+
+  throw Exception(
+    dados['erro'] ?? 'Não foi possível buscar o histórico do aluno.',
+  );
+}
 
 
 Future<void> excluirAdvertencia(String id) async {
@@ -323,73 +349,77 @@ Future<void> excluirAdvertencia(String id) async {
 
 
   Future<void> salvarAdvertencia(
-    Advertencia advertencia,
-  ) async {
-    final resposta = await http.post(
-      Uri.parse('$_urlApi/advertencias'),
-      headers: await _cabecalhoAutenticado(),
-      body: jsonEncode({
-        'matriculaAluno': advertencia.matriculaAluno,
-        'data': advertencia.data.toIso8601String().split('T').first,
-        'justificativaLegal': advertencia.justificativa,
-        'descricao': advertencia.descricao,
-      }),
-    );
+  Advertencia advertencia, {
+  required String tipoMedida,
+}) async {
+  final resposta = await http.post(
+    Uri.parse('$_urlApi/advertencias'),
+    headers: await _cabecalhoAutenticado(),
+    body: jsonEncode({
+      'matriculaAluno': advertencia.matriculaAluno,
+      'data': advertencia.data.toIso8601String().split('T').first,
+      'justificativaLegal': advertencia.justificativa,
+      'descricao': advertencia.descricao,
+      'tipoMedida': tipoMedida,
+    }),
+  );
 
-    debugPrint('Status da advertência: ${resposta.statusCode}');
-    debugPrint('Resposta da API: ${resposta.body}');
+  debugPrint('Status da advertência: ${resposta.statusCode}');
+  debugPrint('Resposta da API: ${resposta.body}');
 
-    if (resposta.statusCode == 201) {
-      return;
-    }
+  if (resposta.statusCode == 201) {
+    return;
+  }
 
-    if (resposta.statusCode == 401) {
-      throw Exception('Sua sessão expirou. Faça login novamente.');
-    }
+  if (resposta.statusCode == 401) {
+    throw Exception('Sua sessão expirou. Faça login novamente.');
+  }
 
-    final dados = jsonDecode(resposta.body);
+  final dados = jsonDecode(resposta.body);
 
-    throw Exception(
-      dados['erro'] ?? 'Não foi possível registrar a advertência.',
+  throw Exception(
+    dados['erro'] ?? 'Não foi possível registrar a advertência.',
+  );
+}
+
+Future<List<Map<String, dynamic>>> salvarAdvertenciasEmLote({
+  required List<String> matriculas,
+  required DateTime data,
+  required String justificativa,
+  required String descricao,
+  required String tipoMedida,
+}) async {
+  final resposta = await http.post(
+    Uri.parse('$_urlApi/advertencias/lote'),
+    headers: await _cabecalhoAutenticado(),
+    body: jsonEncode({
+      'matriculas': matriculas,
+      'data': data.toIso8601String().split('T').first,
+      'justificativaLegal': justificativa,
+      'descricao': descricao,
+      'tipoMedida': tipoMedida,
+    }),
+  );
+
+  debugPrint('Status do lote: ${resposta.statusCode}');
+  debugPrint('Resposta do lote: ${resposta.body}');
+
+  final dados = jsonDecode(resposta.body);
+
+  if (resposta.statusCode == 201) {
+    return List<Map<String, dynamic>>.from(
+      dados['advertencias'],
     );
   }
 
-  Future<List<Map<String, dynamic>>> salvarAdvertenciasEmLote({
-    required List<String> matriculas,
-    required DateTime data,
-    required String justificativa,
-    required String descricao,
-  }) async {
-    final resposta = await http.post(
-      Uri.parse('$_urlApi/advertencias/lote'),
-      headers: await _cabecalhoAutenticado(),
-      body: jsonEncode({
-        'matriculas': matriculas,
-        'data': data.toIso8601String().split('T').first,
-        'justificativaLegal': justificativa,
-        'descricao': descricao,
-      }),
-    );
-
-    debugPrint('Status do lote: ${resposta.statusCode}');
-    debugPrint('Resposta do lote: ${resposta.body}');
-
-    final dados = jsonDecode(resposta.body);
-
-    if (resposta.statusCode == 201) {
-      return List<Map<String, dynamic>>.from(
-        dados['advertencias'],
-      );
-    }
-
-    if (resposta.statusCode == 401) {
-      throw Exception('Sua sessão expirou. Faça login novamente.');
-    }
-
-    throw Exception(
-      dados['erro'] ?? 'Não foi possível registrar as advertências.',
-    );
+  if (resposta.statusCode == 401) {
+    throw Exception('Sua sessão expirou. Faça login novamente.');
   }
+
+  throw Exception(
+    dados['erro'] ?? 'Não foi possível registrar as advertências.',
+  );
+}   
 
   // FUNCIONÁRIOS / USUÁRIOS
 

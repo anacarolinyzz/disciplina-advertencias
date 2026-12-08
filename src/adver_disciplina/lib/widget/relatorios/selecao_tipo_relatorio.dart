@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 
 class SelecaoTipoRelatorio extends StatelessWidget {
@@ -12,30 +13,27 @@ class SelecaoTipoRelatorio extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final opcoes = <String, String>{
+      'Turma': 'Por turma',
+      'Curso': 'Por curso',
+      'Quantidade': 'Por quantidade de advertências',
+      'Data': 'Por data',
+      'Aluno': 'Por aluno',
+    };
+
     return DropdownButtonFormField<String>(
       value: valor,
+      isExpanded: true,
       decoration: const InputDecoration(
         labelText: 'Tipo de relatório',
         border: OutlineInputBorder(),
       ),
-      items: const [
-        DropdownMenuItem(
-          value: 'Turma',
-          child: Text('Por turma'),
-        ),
-        DropdownMenuItem(
-          value: 'Curso',
-          child: Text('Por curso'),
-        ),
-        DropdownMenuItem(
-          value: 'Quantidade',
-          child: Text('Por quantidade de advertências'),
-        ),
-        DropdownMenuItem(
-          value: 'Data',
-          child: Text('Por data'),
-        ),
-      ],
+      items: opcoes.entries.map((opcao) {
+        return DropdownMenuItem<String>(
+          value: opcao.key,
+          child: Text(opcao.value),
+        );
+      }).toList(),
       onChanged: (novoValor) {
         if (novoValor != null) {
           aoAlterar(novoValor);

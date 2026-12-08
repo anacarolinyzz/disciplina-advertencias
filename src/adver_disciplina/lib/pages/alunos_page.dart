@@ -313,7 +313,7 @@ void _mostrarResultadoImportacao({
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Fechar'),
+            child: const Text('Fechar', style: TextStyle(color: Colors.red)),
           ),
         ],
       );
@@ -408,6 +408,102 @@ void _mostrarResultadoImportacao({
       ),
     );
   }
+  Future<void> _abrirHistorico(Aluno aluno) async {
+  showDialog(
+    context: context,
+    barrierDismissible: false,
+    builder: (context) {
+      return const Center(
+        child: CircularProgressIndicator(),
+      );
+    },
+  );
+
+  try {
+    final advertencias = await DadosService.instancia
+        .listarAdvertenciasPorAluno(aluno.matricula);
+
+    if (!mounted) return;
+
+    Navigator.pop(context);
+
+    showDialog(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: Text('Histórico de ${aluno.nome}'),
+          content: SizedBox(
+            width: 650,
+            child: advertencias.isEmpty
+                ? const Center(
+                    child: Text(
+                      'Este aluno ainda não possui advertências.',
+                    ),
+                  )
+                : ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: advertencias.length,
+                    separatorBuilder: (_, __) =>
+                        const Divider(),
+                    itemBuilder: (context, index) {
+                      final advertencia = advertencias[index];
+
+                      final data = advertencia['data_advertencia']
+                          ?.toString()
+                          .split('T')
+                          .first ?? '';
+
+                      final dataFormatada = data.contains('-')
+                          ? data.split('-').reversed.join('/')
+                          : data;
+
+                      return ListTile(
+                        title: Text(
+                          advertencia['tipoMedida'] ??
+                              'Tipo não identificado',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        subtitle: Column(
+                          crossAxisAlignment:
+                              CrossAxisAlignment.start,
+                          children: [
+                            Text('Data: $dataFormatada'),
+                            Text(
+                              'Justificativa: ${advertencia['justificativaLegal'] ?? ''}',
+                            ),
+                            Text(
+                              'Descrição: ${advertencia['descricao'] ?? ''}',
+                            ),
+                            Text(
+                              'Registrado por: ${advertencia['funcionarioNome'] ?? 'Não identificado'}',
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Fechar', style: TextStyle(color: Colors.red)),
+            ),
+          ],
+        );
+      },
+    );
+  } catch (e) {
+    if (!mounted) return;
+
+    Navigator.pop(context);
+
+    _mostrarMensagem(
+      'Erro ao carregar histórico: ${e.toString().replaceFirst('Exception: ', '')}',
+    );
+  }
+}
 
   //tabela aluno
 
@@ -444,6 +540,9 @@ void _mostrarResultadoImportacao({
             label: Text('Advertências'),
             numeric: true,
           ),
+          DataColumn(
+  label: Text('Ações'),
+),
         ],
         rows: _alunosFiltrados.map((aluno) {
           final quantidade =
@@ -468,6 +567,14 @@ void _mostrarResultadoImportacao({
                   ),
                 ),
               ),
+              DataCell(
+  IconButton(
+    tooltip: 'Ver histórico',
+    icon: const Icon(Icons.history),
+    onPressed: () => _abrirHistorico(aluno),
+  ),
+),
+              
             ],
           );
         }).toList(),

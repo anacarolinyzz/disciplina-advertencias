@@ -93,7 +93,7 @@ class _HomePageState extends State<HomePage> {
         _advertenciasNesteMes =
             EstatisticasService.advertenciasNesteMes(advertencias);
 
-        _rankingAlunos = ranking.take(3).toList();
+       _rankingAlunos = ranking.take(5).toList();
 
         _rankingUsuarios = rankingUsuarios;
 
@@ -206,6 +206,176 @@ class _HomePageState extends State<HomePage> {
 
     return '${meses[DateTime.now().month - 1]} de ${DateTime.now().year}';
   }
+
+
+Widget _construirRankingAlunos() {
+  final maiorTotal = _rankingAlunos.isEmpty
+      ? 1
+      : _rankingAlunos
+          .map((aluno) =>
+              int.tryParse(aluno['total'].toString()) ?? 0)
+          .fold<int>(
+            0,
+            (maior, atual) =>
+                atual > maior ? atual : maior,
+          );
+
+  return Card(
+    elevation: 1,
+    child: Padding(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.emoji_events_outlined, size: 25),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Ranking de alunos',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 5),
+
+          const Text(
+            'Alunos com mais advertências registradas',
+            style: TextStyle(
+              fontSize: 12,
+              color: Colors.grey,
+            ),
+          ),
+
+          const SizedBox(height: 20),
+
+          if (_carregando)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.all(20),
+                child: CircularProgressIndicator(),
+              ),
+            )
+          else if (_rankingAlunos.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 20),
+              child: Center(
+                child: Text('Nenhum aluno encontrado.'),
+              ),
+            )
+          else
+            ...List.generate(_rankingAlunos.length, (index) {
+              final aluno = _rankingAlunos[index];
+
+              final nome =
+                  aluno['nome']?.toString() ?? 'Aluno';
+
+              final total =
+                  int.tryParse(aluno['total'].toString()) ?? 0;
+
+              final progresso = maiorTotal == 0
+                  ? 0.0
+                  : total / maiorTotal;
+
+              final colocacao = '${index + 1}º';
+
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        SizedBox(
+                          width: 32,
+                          child: Text(
+                            colocacao,
+                            style: const TextStyle(fontSize: 21),
+                          ),
+                        ),
+
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment:
+                                CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                nome,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: index == 0
+                                      ? FontWeight.bold
+                                      : FontWeight.w500,
+                                  fontSize: 14,
+                                ),
+                              ),
+                              Text(
+                                '${aluno['curso'] ?? '-'} • '
+                                '${aluno['turma'] ?? '-'}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: Colors.grey,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        const SizedBox(width: 8),
+
+                        Text(
+                          '$total',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 8),
+
+                    Padding(
+                      padding: const EdgeInsets.only(left: 32),
+                      child: LinearProgressIndicator(
+                        value: progresso,
+                        minHeight: 8,
+                        borderRadius: BorderRadius.circular(10),
+                        backgroundColor: Colors.grey.shade200,
+                        color: index == 0
+                            ? Colors.amber.shade700
+                            : Colors.black87,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+
+          const Divider(),
+
+          const Text(
+            'Classificação baseada no total de advertências registradas.',
+            style: TextStyle(
+              fontSize: 11,
+              color: Colors.grey,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 
   Widget _construirRankingUsuarios() {
     final maiorTotal = _rankingUsuarios.isEmpty
@@ -356,37 +526,21 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _construirTabelas() {
-    return Column(
-      children: [
-        CustomTableCard(
-          title: 'Alunos com mais advertências',
-          columns: const [
-            'Aluno',
-            'Curso',
-            'Turma',
-            'Total',
-          ],
-          rows: _construirLinhasRanking(),
-          onTap: () => _abrirRelatorio('maior_numero'),
-        ),
 
-        const SizedBox(height: 16),
+Widget _construirTabelas() {
+  return CustomTableCard(
+    title: 'Últimas advertências',
+    columns: const [
+      'Data',
+      'Aluno',
+      'Curso',
+      'Turma',
+    ],
+    rows: _construirLinhasAdvertencias(),
+    onTap: () => _abrirRelatorio('ultimas_advertencias'),
+  );
+}
 
-        CustomTableCard(
-          title: 'Últimas advertências',
-          columns: const [
-            'Data',
-            'Aluno',
-            'Curso',
-            'Turma',
-          ],
-          rows: _construirLinhasAdvertencias(),
-          onTap: () => _abrirRelatorio('ultimas_advertencias'),
-        ),
-      ],
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -519,29 +673,42 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ),
 
-              if (telaAmpla)
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: _construirTabelas(),
-                    ),
-                    const SizedBox(width: 20),
-                    Expanded(
-                      flex: 2,
-                      child: _construirRankingUsuarios(),
-                    ),
-                  ],
-                )
-              else
-                Column(
-                  children: [
-                    _construirTabelas(),
-                    const SizedBox(height: 20),
-                    _construirRankingUsuarios(),
-                  ],
-                ),
+              
+if (telaAmpla)
+  Column(
+    children: [
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: _construirRankingAlunos(),
+          ),
+          const SizedBox(width: 20),
+          Expanded(
+            child: _construirRankingUsuarios(),
+          ),
+        ],
+      ),
+
+      const SizedBox(height: 20),
+
+      _construirTabelas(),
+    ],
+  )
+else
+  Column(
+    children: [
+      _construirRankingAlunos(),
+
+      const SizedBox(height: 20),
+
+      _construirRankingUsuarios(),
+
+      const SizedBox(height: 20),
+
+      _construirTabelas(),
+    ],
+  ),
             ],
           ),
         ),

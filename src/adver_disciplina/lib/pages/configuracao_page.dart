@@ -53,7 +53,7 @@ class ConfiguracaoPage extends StatelessWidget {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Fechar'),
+            child: const Text('Fechar', style: TextStyle(color: Colors.red)),
           ),
         ],
       ),

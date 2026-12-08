@@ -14,6 +14,8 @@ import 'package:adver/widget/relatorios/filtros.dart';
 import 'package:adver/widget/relatorios/resumo_relatorio.dart';
 import 'package:adver/widget/relatorios/tabela_relatorio.dart';
 
+
+
 class RelatorioPage extends StatefulWidget {
   const RelatorioPage({super.key});
 
@@ -24,6 +26,11 @@ class RelatorioPage extends StatefulWidget {
 class _RelatorioPageState extends State<RelatorioPage> {
   List<Aluno> _alunos = [];
   List<Advertencia> _advertencias = [];
+
+  // Dados do relatório individual por aluno.
+  Aluno? _alunoSelecionado;
+  List<Map<String, dynamic>> _historicoAluno = [];
+  bool _carregandoHistoricoAluno = false;
 
   bool _carregando = true;
   bool _excluindo = false;
@@ -42,6 +49,7 @@ class _RelatorioPageState extends State<RelatorioPage> {
     _carregarDados();
   }
 
+  // CARREGAR DADOS GERAIS
   Future<void> _carregarDados() async {
     try {
       final alunos = await DadosService.instancia.listarAlunos();
@@ -64,6 +72,220 @@ class _RelatorioPageState extends State<RelatorioPage> {
         _carregando = false;
       });
     }
+  }
+  Future<void> _gerarPdfAluno() async {
+  final aluno = _alunoSelecionado;
+
+  if (aluno == null) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Selecione um aluno primeiro.'),
+      ),
+    );
+    return;
+  }
+
+  if (_carregandoHistoricoAluno) return;
+
+  try {
+    await RelatorioService.gerarPdfAluno(
+      aluno: aluno,
+      historico: _historicoAluno,
+    );
+  } catch (e) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Não foi possível gerar o PDF: $e'),
+      ),
+    );
+  }
+}
+  // RELATÓRIO INDIVIDUAL: CARREGAR HISTÓRICO DO ALUNO
+  Future<void> _carregarHistoricoAluno(Aluno aluno) async {
+    setState(() {
+      _alunoSelecionado = aluno;
+      _historicoAluno = [];
+      _carregandoHistoricoAluno = true;
+    });
+
+    try {
+      final historico = await DadosService.instancia
+          .listarAdvertenciasPorAluno(aluno.matricula);
+
+      if (!mounted) return;
+
+      setState(() {
+        _historicoAluno = historico;
+        _carregandoHistoricoAluno = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _carregandoHistoricoAluno = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Não foi possível carregar o histórico: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
+  // RELATÓRIO INDIVIDUAL: PESQUISA DE ALUNO
+  Widget _construirSeletorAluno() {
+    return SizedBox(
+      width: 500,
+      child: Autocomplete<Aluno>(
+        displayStringForOption: (aluno) =>
+            '${aluno.nome} - ${aluno.matricula}',
+        optionsBuilder: (textEditingValue) {
+          final pesquisa =
+              textEditingValue.text.trim().toLowerCase();
+
+          if (pesquisa.isEmpty) {
+            return const Iterable<Aluno>.empty();
+          }
+
+          return _alunos.where((aluno) {
+            return aluno.nome.toLowerCase().contains(pesquisa) ||
+                aluno.matricula.toLowerCase().contains(pesquisa);
+          });
+        },
+        onSelected: _carregarHistoricoAluno,
+        fieldViewBuilder: (
+          context,
+          controller,
+          focusNode,
+          onFieldSubmitted,
+        ) {
+          return TextField(
+            controller: controller,
+            focusNode: focusNode,
+            decoration: InputDecoration(
+              labelText: 'Pesquisar aluno',
+              hintText: 'Digite o nome ou a matrícula',
+              prefixIcon: const Icon(Icons.search),
+              border: const OutlineInputBorder(),
+              suffixIcon: IconButton(
+                tooltip: 'Limpar pesquisa',
+                icon: const Icon(Icons.close),
+                onPressed: () {
+                  controller.clear();
+
+                  setState(() {
+                    _alunoSelecionado = null;
+                    _historicoAluno = [];
+                    _carregandoHistoricoAluno = false;
+                  });
+                },
+              ),
+            ),
+          );
+        },
+        optionsViewBuilder: (context, onSelected, options) {
+          return Align(
+            alignment: Alignment.topLeft,
+            child: Material(
+              elevation: 4,
+              child: SizedBox(
+                width: 500,
+                child: ListView.builder(
+                  padding: EdgeInsets.zero,
+                  shrinkWrap: true,
+                  itemCount: options.length,
+                  itemBuilder: (context, index) {
+                    final aluno = options.elementAt(index);
+
+                    return ListTile(
+                      title: Text(aluno.nome),
+                      subtitle: Text(
+                        '${aluno.matricula} • '
+                        '${aluno.curso} • ${aluno.turma}',
+                      ),
+                      onTap: () => onSelected(aluno),
+                    );
+                  },
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  // RELATÓRIO INDIVIDUAL: COLUNAS DA TABELA
+  List<DataColumn> _colunasHistoricoAluno() {
+    return const [
+      DataColumn(label: Text('Data')),
+      DataColumn(label: Text('Tipo de medida')),
+      DataColumn(label: Text('Justificativa legal')),
+      DataColumn(label: Text('Descrição')),
+      DataColumn(label: Text('Funcionário')),
+    ];
+  }
+
+  // RELATÓRIO INDIVIDUAL: LINHAS DA TABELA
+  List<DataRow> _linhasHistoricoAluno() {
+    return _historicoAluno.map((advertencia) {
+      final dataOriginal =
+          advertencia['data_advertencia']?.toString() ?? '';
+
+      final data = dataOriginal.contains('T')
+          ? dataOriginal.split('T').first
+          : dataOriginal;
+
+      String dataFormatada = data;
+
+      final partes = data.split('-');
+
+      if (partes.length == 3) {
+        dataFormatada =
+            '${partes[2]}/${partes[1]}/${partes[0]}';
+      }
+
+      return DataRow(
+        cells: [
+          DataCell(Text(dataFormatada)),
+          DataCell(
+            Text(
+              advertencia['tipoMedida']?.toString() ??
+                  'Não identificado',
+            ),
+          ),
+          DataCell(
+            SizedBox(
+              width: 220,
+              child: Text(
+                advertencia['justificativaLegal']?.toString() ?? '-',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+          DataCell(
+            SizedBox(
+              width: 220,
+              child: Text(
+                advertencia['descricao']?.toString() ?? '-',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+          DataCell(
+            Text(
+              advertencia['funcionarioNome']?.toString() ?? '-',
+            ),
+          ),
+        ],
+      );
+    }).toList();
   }
 
   // CONFIRMAR E EXCLUIR ADVERTÊNCIA
@@ -107,7 +329,6 @@ class _RelatorioPageState extends State<RelatorioPage> {
     try {
       await DadosService.instancia.excluirAdvertencia(advertencia.id);
 
-      // Atualiza os registros depois da exclusão.
       await _carregarDados();
 
       if (!mounted) return;
@@ -138,8 +359,11 @@ class _RelatorioPageState extends State<RelatorioPage> {
     }
   }
 
+  // FILTROS GERAIS
   List<String> get _cursos {
-    final cursos = _alunos.map((aluno) => aluno.curso).toSet().toList();
+    final cursos =
+        _alunos.map((aluno) => aluno.curso).toSet().toList();
+
     cursos.sort();
     return cursos;
   }
@@ -150,18 +374,22 @@ class _RelatorioPageState extends State<RelatorioPage> {
           aluno.curso == _cursoSelecionado;
     });
 
-    final turmas = alunos.map((aluno) => aluno.turma).toSet().toList();
+    final turmas =
+        alunos.map((aluno) => aluno.turma).toSet().toList();
+
     turmas.sort();
     return turmas;
   }
 
   List<Aluno> get _alunosFiltrados {
     return _alunos.where((aluno) {
-      final cursoCorreto = _cursoSelecionado == 'Todos' ||
-          aluno.curso == _cursoSelecionado;
+      final cursoCorreto =
+          _cursoSelecionado == 'Todos' ||
+              aluno.curso == _cursoSelecionado;
 
-      final turmaCorreta = _turmaSelecionada == 'Todas' ||
-          aluno.turma == _turmaSelecionada;
+      final turmaCorreta =
+          _turmaSelecionada == 'Todas' ||
+              aluno.turma == _turmaSelecionada;
 
       return cursoCorreto && turmaCorreta;
     }).toList();
@@ -177,6 +405,7 @@ class _RelatorioPageState extends State<RelatorioPage> {
           matriculas.contains(advertencia.matriculaAluno);
 
       final data = advertencia.data;
+
       final periodoCorreto = _periodoSelecionado == null ||
           (!data.isBefore(_periodoSelecionado!.start) &&
               data.isBefore(
@@ -196,14 +425,19 @@ class _RelatorioPageState extends State<RelatorioPage> {
 
     for (final advertencia in _advertenciasFiltradas) {
       final matricula = advertencia.matriculaAluno;
-      contagem[matricula] = (contagem[matricula] ?? 0) + 1;
+
+      contagem[matricula] =
+          (contagem[matricula] ?? 0) + 1;
     }
 
     return contagem;
   }
 
+  // ORGANIZAR ADVERTÊNCIAS PARA OS RELATÓRIOS GERAIS
   List<Advertencia> _advertenciasParaRelatorio() {
-    final advertencias = List<Advertencia>.from(_advertenciasFiltradas);
+    final advertencias =
+        List<Advertencia>.from(_advertenciasFiltradas);
+
     final contagem = _contagemPorAluno;
 
     if (_tipoRelatorio == 'Quantidade') {
@@ -225,10 +459,12 @@ class _RelatorioPageState extends State<RelatorioPage> {
         case 'Turma':
           final curso =
               (alunoA?.curso ?? '').compareTo(alunoB?.curso ?? '');
+
           if (curso != 0) return curso;
 
           final turma =
               (alunoA?.turma ?? '').compareTo(alunoB?.turma ?? '');
+
           if (turma != 0) return turma;
 
           return b.data.compareTo(a.data);
@@ -236,15 +472,21 @@ class _RelatorioPageState extends State<RelatorioPage> {
         case 'Curso':
           final curso =
               (alunoA?.curso ?? '').compareTo(alunoB?.curso ?? '');
+
           if (curso != 0) return curso;
 
           return b.data.compareTo(a.data);
 
         case 'Quantidade':
-          final quantidadeA = contagem[a.matriculaAluno] ?? 0;
-          final quantidadeB = contagem[b.matriculaAluno] ?? 0;
+          final quantidadeA =
+              contagem[a.matriculaAluno] ?? 0;
 
-          final comparacao = quantidadeB.compareTo(quantidadeA);
+          final quantidadeB =
+              contagem[b.matriculaAluno] ?? 0;
+
+          final comparacao =
+              quantidadeB.compareTo(quantidadeA);
+
           if (comparacao != 0) return comparacao;
 
           return b.data.compareTo(a.data);
@@ -257,6 +499,7 @@ class _RelatorioPageState extends State<RelatorioPage> {
     return advertencias;
   }
 
+  // LINHAS DA TABELA DOS RELATÓRIOS GERAIS
   List<DataRow> _linhasRelatorio() {
     final advertencias = _advertenciasParaRelatorio();
 
@@ -265,49 +508,55 @@ class _RelatorioPageState extends State<RelatorioPage> {
     };
 
     return advertencias.map((advertencia) {
-      final aluno = alunosPorMatricula[advertencia.matriculaAluno];
+      final aluno =
+          alunosPorMatricula[advertencia.matriculaAluno];
+
       final quantidade =
           _contagemPorAluno[advertencia.matriculaAluno] ?? 0;
 
-      return DataRow(cells: [
-        DataCell(Text(_formatarData(advertencia.data))),
-        DataCell(Text(aluno?.nome ?? 'Aluno não encontrado')),
-        DataCell(Text(aluno?.curso ?? '-')),
-        DataCell(Text(aluno?.turma ?? '-')),
-        DataCell(
-          SizedBox(
-            width: 220,
-            child: Text(
-              advertencia.justificativa,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+      return DataRow(
+        cells: [
+          DataCell(Text(_formatarData(advertencia.data))),
+          DataCell(
+            Text(aluno?.nome ?? 'Aluno não encontrado'),
+          ),
+          DataCell(Text(aluno?.curso ?? '-')),
+          DataCell(Text(aluno?.turma ?? '-')),
+          DataCell(
+            SizedBox(
+              width: 220,
+              child: Text(
+                advertencia.justificativa,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ),
-        ),
-        DataCell(
-          Text(
-            '$quantidade',
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
-        ),
-
-        // NOVA COLUNA: AÇÃO DE EXCLUIR
-        DataCell(
-          IconButton(
-            tooltip: 'Excluir advertência',
-            icon: const Icon(
-              Icons.delete_outline,
-              color: Colors.red,
+          DataCell(
+            Text(
+              '$quantidade',
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+              ),
             ),
-            onPressed: _excluindo
-                ? null
-                : () => _confirmarExclusao(
-                      advertencia,
-                      aluno?.nome ?? 'Aluno não encontrado',
-                    ),
           ),
-        ),
-      ]);
+          DataCell(
+            IconButton(
+              tooltip: 'Excluir advertência',
+              icon: const Icon(
+                Icons.delete_outline,
+                color: Colors.red,
+              ),
+              onPressed: _excluindo
+                  ? null
+                  : () => _confirmarExclusao(
+                        advertencia,
+                        aluno?.nome ?? 'Aluno não encontrado',
+                      ),
+            ),
+          ),
+        ],
+      );
     }).toList();
   }
 
@@ -323,7 +572,8 @@ class _RelatorioPageState extends State<RelatorioPage> {
     ];
   }
 
-  int get _totalAdvertencias => _advertenciasParaRelatorio().length;
+  int get _totalAdvertencias =>
+      _advertenciasParaRelatorio().length;
 
   int get _totalAlunosEnvolvidos {
     return _advertenciasParaRelatorio()
@@ -335,16 +585,20 @@ class _RelatorioPageState extends State<RelatorioPage> {
   String _formatarData(DateTime data) {
     final dia = data.day.toString().padLeft(2, '0');
     final mes = data.month.toString().padLeft(2, '0');
+
     return '$dia/$mes/${data.year}';
   }
 
   String get _textoPeriodo {
-    if (_periodoSelecionado == null) return 'Selecionar período';
+    if (_periodoSelecionado == null) {
+      return 'Selecionar período';
+    }
 
     return '${_formatarData(_periodoSelecionado!.start)} - '
         '${_formatarData(_periodoSelecionado!.end)}';
   }
 
+  // SELECIONAR PERÍODO
   Future<void> _selecionarPeriodo() async {
     final periodo = await showDateRangePicker(
       context: context,
@@ -369,6 +623,7 @@ class _RelatorioPageState extends State<RelatorioPage> {
     }
   }
 
+  // LIMPAR FILTROS
   void _limparFiltros() {
     setState(() {
       _cursoSelecionado = 'Todos';
@@ -378,13 +633,16 @@ class _RelatorioPageState extends State<RelatorioPage> {
     });
   }
 
+  // GERAR PDF DOS RELATÓRIOS GERAIS
   Future<void> _gerarPdf() async {
     final advertencias = _advertenciasParaRelatorio();
 
     if (advertencias.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Não existem registros para gerar o relatório.'),
+          content: Text(
+            'Não existem registros para gerar o relatório.',
+          ),
         ),
       );
       return;
@@ -413,8 +671,11 @@ class _RelatorioPageState extends State<RelatorioPage> {
       );
     } catch (e) {
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Não foi possível gerar o PDF: $e')),
+        SnackBar(
+          content: Text('Não foi possível gerar o PDF: $e'),
+        ),
       );
     }
   }
@@ -424,15 +685,31 @@ class _RelatorioPageState extends State<RelatorioPage> {
     return Scaffold(
       appBar: AppbarPrincipal(),
       drawer: DrawerTest(),
+
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: _carregando || _excluindo ? null : _gerarPdf,
-        icon: const Icon(Icons.picture_as_pdf),
-        label: const Text('Gerar relatório em PDF'),
-      ),
+  onPressed: _carregando ||
+          _excluindo ||
+          (_tipoRelatorio == 'Aluno' &&
+              (_alunoSelecionado == null ||
+                  _carregandoHistoricoAluno))
+      ? null
+      : _tipoRelatorio == 'Aluno'
+          ? _gerarPdfAluno
+          : _gerarPdf,
+  icon: const Icon(Icons.picture_as_pdf),
+  backgroundColor: const Color.fromARGB(255, 57, 255, 7),
+  foregroundColor: const Color.fromARGB(255, 253, 253, 252),
+  label: const Text('Gerar relatório em PDF'),
+),
+
       body: _carregando
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(
+              child: CircularProgressIndicator(),
+            )
           : _erro != null
-              ? Center(child: Text(_erro!))
+              ? Center(
+                  child: Text(_erro!),
+                )
               : SingleChildScrollView(
                   padding: const EdgeInsets.all(24),
                   child: Column(
@@ -445,10 +722,13 @@ class _RelatorioPageState extends State<RelatorioPage> {
                           fontWeight: FontWeight.bold,
                         ),
                       ),
+
                       const SizedBox(height: 8),
+
                       const Text(
                         'Consulte e analise os registros de advertências.',
                       ),
+
                       const SizedBox(height: 24),
 
                       SelecaoTipoRelatorio(
@@ -456,62 +736,167 @@ class _RelatorioPageState extends State<RelatorioPage> {
                         aoAlterar: (valor) {
                           setState(() {
                             _tipoRelatorio = valor;
+                            _alunoSelecionado = null;
+                            _historicoAluno = [];
+                            _carregandoHistoricoAluno = false;
                           });
                         },
                       ),
 
                       const SizedBox(height: 20),
-                      const Text(
-                        'Filtros',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
+
+                      // RELATÓRIO POR ALUNO
+                      if (_tipoRelatorio == 'Aluno') ...[
+                        const Text(
+                          'Selecionar aluno',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 12),
 
-                      FiltrosRelatorio(
-                        cursoSelecionado: _cursoSelecionado,
-                        turmaSelecionada: _turmaSelecionada,
-                        cursos: _cursos,
-                        turmas: _turmas,
-                        textoPeriodo: _textoPeriodo,
-                        tipoRelatorio: _tipoRelatorio,
-                        quantidadeMinima: _quantidadeMinima,
-                        aoAlterarCurso: (valor) {
-                          if (valor == null) return;
-                          setState(() {
-                            _cursoSelecionado = valor;
-                            _turmaSelecionada = 'Todas';
-                          });
-                        },
-                        aoAlterarTurma: (valor) {
-                          if (valor == null) return;
-                          setState(() {
-                            _turmaSelecionada = valor;
-                          });
-                        },
-                        aoSelecionarPeriodo: _selecionarPeriodo,
-                        aoAlterarQuantidade: (valor) {
-                          if (valor == null) return;
-                          setState(() {
-                            _quantidadeMinima = valor;
-                          });
-                        },
-                        aoLimpar: _limparFiltros,
-                      ),
+                        const SizedBox(height: 12),
 
-                      const SizedBox(height: 24),
-                      ResumoRelatorio(
-                        totalAdvertencias: _totalAdvertencias,
-                        totalAlunosEnvolvidos: _totalAlunosEnvolvidos,
-                      ),
+                        _construirSeletorAluno(),
 
-                      const SizedBox(height: 24),
-                      TabelaRelatorio(
-                        linhas: _linhasRelatorio(),
-                        colunas: _colunasRelatorio(),
-                      ),
+                        const SizedBox(height: 24),
+
+                        if (_alunoSelecionado != null) ...[
+                          Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                crossAxisAlignment:
+                                    CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    _alunoSelecionado!.nome,
+                                    style: const TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+
+                                  const SizedBox(height: 8),
+
+                                  Text(
+                                    'Matrícula: ${_alunoSelecionado!.matricula}',
+                                  ),
+
+                                  Text(
+                                    'Curso: ${_alunoSelecionado!.curso}',
+                                  ),
+
+                                  Text(
+                                    'Turma: ${_alunoSelecionado!.turma}',
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+
+                          const SizedBox(height: 16),
+
+                          if (_carregandoHistoricoAluno)
+                            const Center(
+                              child: CircularProgressIndicator(),
+                            )
+                          else ...[
+                            ResumoRelatorio(
+                              totalAdvertencias:
+                                  _historicoAluno.length,
+                              totalAlunosEnvolvidos: 1,
+                            ),
+
+                            const SizedBox(height: 24),
+
+                            TabelaRelatorio(
+                              linhas: _linhasHistoricoAluno(),
+                              colunas: _colunasHistoricoAluno(),
+                            ),
+                          ],
+                        ] else
+                          const Card(
+                            child: Padding(
+                              padding: EdgeInsets.all(24),
+                              child: Center(
+                                child: Text(
+                                  'Pesquise e selecione um aluno '
+                                  'para consultar seu histórico.',
+                                ),
+                              ),
+                            ),
+                          ),
+                      ]
+
+                      // OUTROS TIPOS DE RELATÓRIO
+                      else ...[
+                        const Text(
+                          'Filtros',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+
+                        const SizedBox(height: 12),
+
+                        FiltrosRelatorio(
+                          cursoSelecionado: _cursoSelecionado,
+                          turmaSelecionada: _turmaSelecionada,
+                          cursos: _cursos,
+                          turmas: _turmas,
+                          textoPeriodo: _textoPeriodo,
+                          tipoRelatorio: _tipoRelatorio,
+
+                          quantidadeMinima: _quantidadeMinima,
+
+                          aoAlterarCurso: (valor) {
+                            if (valor == null) return;
+
+                            setState(() {
+                              _cursoSelecionado = valor;
+                              _turmaSelecionada = 'Todas';
+                            });
+                          },
+
+                          aoAlterarTurma: (valor) {
+                            if (valor == null) return;
+
+                            setState(() {
+                              _turmaSelecionada = valor;
+                            });
+                          },
+
+                          aoSelecionarPeriodo:
+                              _selecionarPeriodo,
+
+                          aoAlterarQuantidade: (valor) {
+                            if (valor == null) return;
+
+                            setState(() {
+                              _quantidadeMinima = valor;
+                            });
+                          },
+
+                          aoLimpar: _limparFiltros,
+                        ),
+
+                        const SizedBox(height: 24),
+
+                        ResumoRelatorio(
+                          totalAdvertencias: _totalAdvertencias,
+                          totalAlunosEnvolvidos:
+                              _totalAlunosEnvolvidos,
+                        ),
+
+                        const SizedBox(height: 24),
+
+                        TabelaRelatorio(
+                          linhas: _linhasRelatorio(),
+                          colunas: _colunasRelatorio(),
+                        ),
+                      ],
                     ],
                   ),
                 ),
