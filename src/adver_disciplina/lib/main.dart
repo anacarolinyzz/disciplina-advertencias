@@ -6,6 +6,8 @@ import 'pages/relatorios_page.dart';
 import 'pages/usuario_page.dart';
 import 'pages/configuracao_page.dart';
 import 'pages/login_page.dart';
+import 'pages/recuperar_senha_page.dart';
+import 'pages/confirmar_recuperacao.dart';
 
 final ValueNotifier<ThemeMode> themeNotifier = ValueNotifier(ThemeMode.light);
 
@@ -55,6 +57,17 @@ class TestApp extends StatelessWidget {
             '/relatorios': (context) => const RelatorioPage(),
             '/usuario': (context) => const UsuarioPage(),
             '/configuracao': (context) => const ConfiguracaoPage(),
+            '/recuperar-senha': (context) => const RecuperarSenhaPage(),
+            '/confirmar-recuperacao': (context) {
+  final identificador =
+      ModalRoute.of(context)!.settings.arguments as String;
+
+  return ConfirmarRecuperacaoPage(
+    identificador: identificador,
+  );
+},
+
+            
           },
         );
       },

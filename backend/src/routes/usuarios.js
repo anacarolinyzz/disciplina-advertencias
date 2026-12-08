@@ -4,6 +4,8 @@ const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const pool = require('../config/database');
 const autenticar = require('../middleware/autenticar');
+const crypto = require('crypto');
+const { enviarCodigoRecuperacao } = require('../config/email');
 
 const router = express.Router();
 
@@ -380,5 +382,234 @@ router.put('/me/senha', autenticar, async (req, res) => {
     });
   }
 });
+
+
+// --------------------------------------------------
+// SOLICITA RECUPERAÇÃO DE SENHA
+// POST /usuarios/recuperar-senha
+// --------------------------------------------------
+
+router.post('/recuperar-senha', async (req, res) => {
+  try {
+    const { identificador } = req.body;
+
+    if (!identificador || !identificador.trim()) {
+      return res.status(400).json({
+        mensagem: 'Informe seu login ou e-mail.'
+      });
+    }
+
+    const [usuarios] = await pool.execute(
+      `SELECT idUsuario, nome, email
+       FROM usuario
+       WHERE login = ? OR email = ?
+       LIMIT 1`,
+      [identificador.trim(), identificador.trim()]
+    );
+
+    // Resposta genérica para não revelar se a conta existe.
+    const mensagem =
+      'Se os dados estiverem cadastrados e houver um e-mail associado, você receberá um código de recuperação.';
+
+    if (usuarios.length === 0 || !usuarios[0].email) {
+      return res.json({ mensagem });
+    }
+
+    const usuario = usuarios[0];
+
+    const codigo = crypto.randomInt(100000, 1000000).toString();
+    const codigoHash = await bcrypt.hash(codigo, 10);
+
+    await pool.execute(
+      `DELETE FROM recuperacao_senha
+       WHERE idUsuario = ?`,
+      [usuario.idUsuario]
+    );
+
+    await pool.execute(
+      `INSERT INTO recuperacao_senha
+       (idUsuario, codigoHash, expiracao)
+       VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 10 MINUTE))`,
+      [usuario.idUsuario, codigoHash]
+    );
+
+    try {
+      await enviarCodigoRecuperacao(usuario.email, codigo);
+    } catch (erroEmail) {
+      await pool.execute(
+        `DELETE FROM recuperacao_senha
+         WHERE idUsuario = ?`,
+        [usuario.idUsuario]
+      );
+
+      throw erroEmail;
+    }
+
+    return res.json({ mensagem });
+
+  } catch (erro) {
+    console.error('Erro ao solicitar recuperação:', erro);
+
+    return res.status(500).json({
+      mensagem: 'Não foi possível solicitar a recuperação de senha.'
+    });
+  }
+});
+
+
+// --------------------------------------------------
+// CONFIRMA RECUPERAÇÃO DE SENHA
+// POST /usuarios/confirmar-recuperacao
+// --------------------------------------------------
+
+router.post('/confirmar-recuperacao', async (req, res) => {
+  let conexao;
+
+  try {
+    const { identificador, codigo, novaSenha } = req.body;
+
+    if (!identificador || !codigo || !novaSenha) {
+      return res.status(400).json({
+        mensagem: 'Preencha todos os campos.'
+      });
+    }
+
+    if (!/^\d{6}$/.test(codigo)) {
+      return res.status(400).json({
+        mensagem: 'O código deve conter 6 números.'
+      });
+    }
+
+    if (novaSenha.length < 8) {
+      return res.status(400).json({
+        mensagem: 'A nova senha deve ter pelo menos 8 caracteres.'
+      });
+    }
+
+    conexao = await pool.getConnection();
+    await conexao.beginTransaction();
+
+    const [usuarios] = await conexao.execute(
+      `SELECT idUsuario
+       FROM usuario
+       WHERE login = ? OR email = ?
+       LIMIT 1`,
+      [identificador.trim(), identificador.trim()]
+    );
+
+    if (usuarios.length === 0) {
+      await conexao.rollback();
+      return res.status(400).json({
+        mensagem: 'Código inválido ou expirado.'
+      });
+    }
+
+    const idUsuario = usuarios[0].idUsuario;
+
+    const [codigos] = await conexao.execute(
+      `SELECT idRecuperacao, codigoHash, tentativas
+       FROM recuperacao_senha
+       WHERE idUsuario = ?
+       AND utilizado = FALSE
+       AND expiracao > NOW()
+       ORDER BY idRecuperacao DESC
+       LIMIT 1
+       FOR UPDATE`,
+      [idUsuario]
+    );
+
+    if (codigos.length === 0) {
+      await conexao.rollback();
+      return res.status(400).json({
+        mensagem: 'Código inválido ou expirado.'
+      });
+    }
+
+    const registro = codigos[0];
+
+    if (registro.tentativas >= 5) {
+      await conexao.execute(
+        `UPDATE recuperacao_senha
+         SET utilizado = TRUE
+         WHERE idRecuperacao = ?`,
+        [registro.idRecuperacao]
+      );
+
+      await conexao.commit();
+
+      return res.status(400).json({
+        mensagem: 'Limite de tentativas atingido. Solicite um novo código.'
+      });
+    }
+
+    const codigoCorreto = await bcrypt.compare(
+      codigo,
+      registro.codigoHash
+    );
+
+    if (!codigoCorreto) {
+      const novasTentativas = registro.tentativas + 1;
+
+      await conexao.execute(
+        `UPDATE recuperacao_senha
+         SET tentativas = ?,
+             utilizado = ?
+         WHERE idRecuperacao = ?`,
+        [
+          novasTentativas,
+          novasTentativas >= 5,
+          registro.idRecuperacao
+        ]
+      );
+
+      await conexao.commit();
+
+      return res.status(400).json({
+        mensagem: 'Código incorreto ou expirado.'
+      });
+    }
+
+    const novoHash = await bcrypt.hash(novaSenha, 10);
+
+    await conexao.execute(
+      `UPDATE usuario
+       SET senhaHash = ?
+       WHERE idUsuario = ?`,
+      [novoHash, idUsuario]
+    );
+
+    await conexao.execute(
+      `UPDATE recuperacao_senha
+       SET utilizado = TRUE
+       WHERE idRecuperacao = ?`,
+      [registro.idRecuperacao]
+    );
+
+    await conexao.commit();
+
+    return res.json({
+      mensagem: 'Senha alterada com sucesso!'
+    });
+
+  } catch (erro) {
+    if (conexao) {
+      await conexao.rollback();
+    }
+
+    console.error('Erro ao confirmar recuperação:', erro);
+
+    return res.status(500).json({
+      mensagem: 'Não foi possível alterar a senha.'
+    });
+
+  } finally {
+    if (conexao) {
+      conexao.release();
+    }
+  }
+});
+
+
+
 
 module.exports = router;
