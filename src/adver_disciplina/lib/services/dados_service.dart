@@ -15,7 +15,7 @@ class DadosService {
 
   static final DadosService instancia = DadosService._();
 
-  static const String _urlApi = 'http://localhost:3000';
+  static const String _urlApi = 'https://disciplina-advertencias.onrender.com';
   static const String _chaveAlunos = 'adver_alunos';
   static const String _chaveAdvertencias = 'adver_advertencias';
 
