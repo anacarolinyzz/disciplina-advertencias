@@ -91,6 +91,61 @@ class DadosService {
     );
   }
 
+  // RECUPERAÇÃO DE SENHA
+
+  Future<void> solicitarRecuperacaoSenha(
+    String identificador,
+  ) async {
+    final resposta = await http.post(
+      Uri.parse('$_urlApi/usuarios/recuperar-senha'),
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode({
+        'identificador': identificador,
+      }),
+    );
+
+    final dados = jsonDecode(resposta.body);
+
+    if (resposta.statusCode == 200) {
+      return;
+    }
+
+    throw Exception(
+      dados['mensagem'] ?? 'Não foi possível solicitar a recuperação.',
+    );
+  }
+
+  Future<void> confirmarRecuperacaoSenha({
+    required String identificador,
+    required String codigo,
+    required String novaSenha,
+  }) async {
+    final resposta = await http.post(
+      Uri.parse('$_urlApi/usuarios/confirmar-recuperacao'),
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode({
+        'identificador': identificador,
+        'codigo': codigo,
+        'novaSenha': novaSenha,
+      }),
+    );
+
+    final dados = jsonDecode(resposta.body);
+
+    if (resposta.statusCode == 200) {
+      return;
+    }
+
+    throw Exception(
+      dados['mensagem'] ?? 'Não foi possível alterar a senha.',
+    );
+  }
+
+
   Future<void> salvarSessao({
     required String token,
     required Map<String, dynamic> usuario,

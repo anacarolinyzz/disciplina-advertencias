@@ -188,6 +188,20 @@ class LoginPageEstado extends State<LoginPage> {
                             ),
                     ),
                   ),
+                const SizedBox(height: 12),
+
+TextButton(
+  onPressed: () {
+    Navigator.pushNamed(context, '/recuperar-senha');
+  },
+  child: const Text(
+    'Esqueceu sua senha?',
+    style: TextStyle(
+      color: Colors.black54,
+      fontWeight: FontWeight.w500,
+    ),
+  ),
+),  
                 ],
               ),
             ),
